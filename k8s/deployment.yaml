@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dli-power-mcp
+  labels:
+    app: dli-power-mcp
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: dli-power-mcp
+  template:
+    metadata:
+      labels:
+        app: dli-power-mcp
+    spec:
+      containers:
+        - name: dli-power-mcp
+          image: ghcr.io/darthzen/dli-power-mcp:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8765
+              name: http
+          envFrom:
+            - configMapRef:
+                name: dli-power-mcp
+          env:
+            - name: DLI_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: dli-power-mcp
+                  key: DLI_PASSWORD
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 128Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

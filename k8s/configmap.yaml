@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dli-power-mcp
+  labels:
+    app: dli-power-mcp
+data:
+  DLI_HOST: "192.168.7.146"
+  DLI_SCHEME: "http"
+  DLI_USERNAME: "admin"
+  MCP_TRANSPORT: "streamable-http"
+  MCP_HOST: "0.0.0.0"
+  MCP_PORT: "8765"
+  # 1-based physical outlets that require confirm=true to power off/cycle.
+  DLI_PROTECTED_OUTLETS: "1,2"
+  # name -> 1-based outlet number
+  DLI_OUTLET_MAP: '{"sdf1": 1, "disk-array": 2, "monitor": 5}'

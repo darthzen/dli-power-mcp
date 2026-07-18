@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: dli-power-mcp
+  labels:
+    app: dli-power-mcp
+spec:
+  selector:
+    app: dli-power-mcp
+  ports:
+    - name: http
+      port: 8765
+      targetPort: 8765
