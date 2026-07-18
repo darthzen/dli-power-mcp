@@ -6,11 +6,11 @@ so Claude Code sessions can query and control rack power without the web UI.
 - Direct answer: FastMCP (Python) stdio server, digest-auth REST client against
   the device's `/restapi/`, config-driven name→outlet map, hard confirmation
   gate on destructive outlets.
-- Status: **read/version endpoints live-verified** against the unit 2026-07-18
-  (see [§9](#9-verification-status)). Write endpoints match the documented API and
-  the device's REST conventions but have **not** been fired at a live outlet.
-  The **local log is not REST-exposed** on this firmware — `power_log` uses an
-  opt-in SSH backend (see [§2](#2-transport--api-mapping)).
+- Status: **read and write paths both live-verified** against the unit 2026-07-18
+  (writes tested on outlet 6 with a lamp; see [§9](#9-verification-status)). The
+  **local log is not REST-exposed** on this firmware — `power_log` uses an opt-in
+  SSH backend (see [§2](#2-transport--api-mapping)), which is the one remaining
+  unverified piece.
 
 ---
 
@@ -215,10 +215,13 @@ Verified against the live unit `192.168.7.146` on 2026-07-18 (admin creds):
   5 (`SDF1 Display`) `critical:true`**, not just 1 and 2 (surfaced in `outlet_status`;
   the protected *gate* still follows the authoritative handoff map of `{1,2}`).
 - ✅ **Log source confirmed absent over REST** (see §2) → SSH backend.
-- ⏳ **Writes not yet fired at a live outlet.** Paths/headers/index match the API
-  and the verified read conventions, but no on/off/cycle has been sent. Run
-  `scripts/verify_device.sh --writes` (defaults to the safe `monitor` outlet 5;
-  it refuses 1 and 2) to close this. Any path correction lands in `dli_client.py`.
+- ✅ **Writes verified end-to-end** against outlet 6 (a temporary lamp) on
+  2026-07-18, exercising the real `DliClient`/`PowerService` path: `outlet_off`
+  → `physical_state` OFF, `outlet_on` → ON, `outlet_cycle` → succeeded and settled
+  ON. Confirms the 0-based index conversion (outlet 6 → API index 5), the
+  `value=true|false` PUT, the `X-CSRF: x` header, and the cycle POST. The
+  protected-outlet gate ({1,2}) was not exercised against live hardware and does
+  not need to be — it refuses before any HTTP call (covered by unit tests).
 - ⏳ **SSH backend not verified** against a live session — `DLI_SSH_LOG_CMD` and the
   device's log location still need one real SSH login to confirm/pin.
 

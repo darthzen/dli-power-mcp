@@ -11,13 +11,11 @@ without opening the web UI.
 - **Safety-first:** destructive outlets refuse to power off/cycle without an
   explicit `confirm=true`, and nothing here ever auto-cycles.
 
-> ⚠️ **Reads verified, writes not yet fired.** The read/version endpoints were
-> confirmed against the live unit on 2026-07-18; the on/off/cycle paths match the
-> API and the verified conventions but have not been sent to a real outlet yet.
-> Run [`scripts/verify_device.sh --writes`](scripts/verify_device.sh) (it targets
-> only the safe `monitor` outlet) to close that. The device's **local log is not
-> exposed over REST** on this firmware, so `power_log` uses an opt-in SSH backend
-> (off by default). See [SPEC.md §9](SPEC.md).
+> ✅ **Reads and writes verified live (2026-07-18).** Read/version endpoints
+> confirmed against the unit; on/off/cycle exercised end-to-end against outlet 6
+> (a lamp). The device's **local log is not exposed over REST** on this firmware,
+> so `power_log` uses an opt-in SSH backend (off by default) — that backend is the
+> one piece still needing a live SSH login to confirm. See [SPEC.md §9](SPEC.md).
 
 ## Tools
 

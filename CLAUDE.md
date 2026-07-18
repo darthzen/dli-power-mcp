@@ -46,12 +46,10 @@ speak the 1-based number the UI shows.
 
 ## Not yet done
 
-- Reads are live-verified (2026-07-18); **writes have not been fired at a real
-  outlet**. If an on/off/cycle silently no-ops or 404s, run
-  `scripts/verify_device.sh --writes` (safe: targets outlet 5 only) and reconcile
-  `dli_client.py`.
-- The **SSH log backend is unverified** — one real SSH login is needed to confirm
-  the device's log location and pin `DLI_SSH_LOG_CMD`.
+- Reads and writes are both live-verified (2026-07-18; writes tested on outlet 6
+  with a lamp). The REST surface is trustworthy.
+- The **SSH log backend is the one unverified piece** — one real SSH login is
+  needed to confirm the device's log location and pin `DLI_SSH_LOG_CMD`.
 - No graceful-shutdown helper exists yet (see README "Future work"); do the
   shutdown by hand, then cut power.
 
