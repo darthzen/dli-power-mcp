@@ -36,16 +36,22 @@ speak the 1-based number the UI shows.
 - `switch_health` first — it's the connectivity/auth check and reports firmware +
   AVR versions and the relay `C/D/M` protocol-error count. A persistent non-zero
   count (after the AVR update) means physical serial/relay hardware, not firmware.
-- `power_log errors_only=true` to see the actual protocol-error lines.
+- `power_log errors_only=true` to see the actual protocol-error lines. **This
+  needs the SSH backend** (`DLI_SSH_ENABLED=true`): the local syslog is *not*
+  exposed over REST on firmware 1.16.3.0 (verified 2026-07-18). Without it,
+  `power_log` and the health error-count say "unavailable" rather than a fake 0.
 - If a read returns `ERROR: ... rejected credentials`, `DLI_PASSWORD` is
   wrong/unset. If `ERROR: could not connect`, the device is unreachable from
   wherever the server runs (mind the 192.168.7.x egress gotcha for pods).
 
 ## Not yet done
 
-- The server is built against the **documented** REST API, not a live capture.
-  If a write silently no-ops or a path 404s, run `scripts/verify_device.sh` with
-  the admin password and reconcile `dli_client.py`.
+- Reads are live-verified (2026-07-18); **writes have not been fired at a real
+  outlet**. If an on/off/cycle silently no-ops or 404s, run
+  `scripts/verify_device.sh --writes` (safe: targets outlet 5 only) and reconcile
+  `dli_client.py`.
+- The **SSH log backend is unverified** — one real SSH login is needed to confirm
+  the device's log location and pin `DLI_SSH_LOG_CMD`.
 - No graceful-shutdown helper exists yet (see README "Future work"); do the
   shutdown by hand, then cut power.
 

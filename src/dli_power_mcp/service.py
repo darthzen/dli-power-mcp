@@ -8,13 +8,18 @@ filtering, and human-readable formatting all live here.
 from __future__ import annotations
 
 import re
+from collections.abc import Awaitable, Callable
 
+from . import ssh_log
 from .config import Settings
 from .dli_client import DliClient, DliError, Outlet
 
 # Lines the lab cares about: the relay serial link's "Protocol error: timeout on
 # command C/D/M" family (see the sdf1 handoff). Case-insensitive.
 PROTOCOL_ERROR_RE = re.compile(r"protocol error|timeout on command|\bC/D/M\b", re.IGNORECASE)
+
+# A log fetcher returns (source_description, raw_text) or raises DliError.
+LogFetcher = Callable[[], Awaitable[tuple[str, str]]]
 
 
 class OutletResolutionError(DliError):
@@ -26,9 +31,16 @@ class ConfirmationRequired(DliError):
 
 
 class PowerService:
-    def __init__(self, client: DliClient, settings: Settings) -> None:
+    def __init__(
+        self,
+        client: DliClient,
+        settings: Settings,
+        log_fetcher: LogFetcher | None = None,
+    ) -> None:
         self._client = client
         self._settings = settings
+        # Injectable so tests need no real SSH; defaults to the SSH backend.
+        self._fetch_log: LogFetcher = log_fetcher or (lambda: ssh_log.fetch_log(settings))
 
     # -- resolution & labels ------------------------------------------------
 
@@ -97,7 +109,7 @@ class PowerService:
         return "\n".join(lines)
 
     async def power_log(self, filter: str = "", lines: int = 50, errors_only: bool = False) -> str:
-        source, text = await self._client.fetch_log()
+        source, text = await self._fetch_log()
         all_lines = text.splitlines()
         selected = all_lines
 
@@ -155,7 +167,7 @@ class PowerService:
 
     async def _protocol_error_count(self) -> tuple[int, str]:
         try:
-            _source, text = await self._client.fetch_log()
+            _source, text = await self._fetch_log()
         except DliError as exc:
             return 0, f"unavailable ({exc})"
         count = sum(1 for ln in text.splitlines() if PROTOCOL_ERROR_RE.search(ln))

@@ -69,9 +69,12 @@ async def power_log(filter: str = "", lines: int = 50, errors_only: bool = False
     substring (case-insensitive). `lines` caps how many trailing lines are
     returned (default 50). Safe, read-only.
 
-    Note: firmware 1.16.3.0 has no documented REST syslog endpoint, so the log
-    source is best-guess and configurable (DLI_LOG_PATHS); if this returns an
-    error about no source responding, the live log path still needs confirming.
+    Note: firmware 1.16.3.0 exposes no local syslog over REST (verified against
+    the device), so this reads the log over SSH. That backend is OFF by default
+    because it grants shell access to the power hardware; if this returns an error
+    about the SSH backend being disabled, set DLI_SSH_ENABLED=true (plus
+    DLI_SSH_HOST/DLI_SSH_USER/DLI_SSH_KEY), or forward the device's syslog to a
+    collector. The exact remote log command (DLI_SSH_LOG_CMD) is unverified.
     """
     return await _run(service.power_log(filter=filter, lines=lines, errors_only=errors_only))
 

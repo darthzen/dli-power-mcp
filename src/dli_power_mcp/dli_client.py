@@ -176,26 +176,8 @@ class DliClient:
     async def serial(self) -> str:
         return str(await self._get_json("/restapi/config/serial/"))
 
-    async def fetch_log(self) -> tuple[str, str]:
-        """Return ``(source_path, text)`` for the first log source that answers.
-
-        Firmware 1.16.3.0 exposes no *documented* REST syslog endpoint, so the
-        configured candidate paths are tried in order. Raises ``DliError`` if
-        none respond. See SPEC.md sec 9 -- confirm the real source live.
-        """
-        errors: list[str] = []
-        for path in self._settings.log_paths:
-            try:
-                response = await self._request("GET", path)
-            except DliError as exc:
-                errors.append(f"{path}: {exc}")
-                continue
-            return path, response.text
-        raise DliError(
-            "no configured log source responded. Tried: "
-            + "; ".join(errors)
-            + ". Set DLI_LOG_PATHS once the live source is confirmed."
-        )
+    # Note: firmware 1.16.3.0 exposes no local syslog over REST (verified against
+    # the live device). The log is read over SSH instead -- see ssh_log.py.
 
     # -- writes (state changes) --------------------------------------------
 

@@ -3,7 +3,6 @@ from __future__ import annotations
 from dli_power_mcp.config import (
     DEFAULT_OUTLET_MAP,
     DEFAULT_PROTECTED_OUTLETS,
-    parse_log_paths,
     parse_outlet_map,
     parse_protected,
 )
@@ -40,7 +39,3 @@ def test_protected_none_disables_gate():
 
 def test_protected_garbage_falls_back():
     assert parse_protected("x,y", DEFAULT_PROTECTED_OUTLETS) == DEFAULT_PROTECTED_OUTLETS
-
-
-def test_log_paths_override():
-    assert parse_log_paths("/a, /b ,/c", ("/z",)) == ("/a", "/b", "/c")

@@ -41,7 +41,8 @@ CURL=(curl -sS -k --digest -u "${USER}:${PASS}" -H "Accept: application/json" -w
 probe() { # method path [curl-extra-args...]
   local method="$1" path="$2"; shift 2
   echo "== ${method} ${path}"
-  "${CURL[@]}" -X "$method" "${@}" "${BASE}${path}" || echo "(request failed)"
+  # ${1+"$@"} expands to nothing safely when no extra args (bash 3.2 + set -u).
+  "${CURL[@]}" -X "$method" ${1+"$@"} "${BASE}${path}" || echo "(request failed)"
   echo
 }
 
@@ -53,7 +54,10 @@ probe GET  "/restapi/relay/version/"
 probe GET  "/restapi/relay/model/"
 probe GET  "/restapi/config/serial/"
 
-echo "### Candidate log sources (power_log) -- note which one answers"
+# Confirmed 2026-07-18: fw 1.16.3.0 exposes NO local log over REST -- /restapi/log/
+# 404s and /syslog only redirects to the SPA. Re-probed here so a future firmware
+# that DOES add a log endpoint is noticed. power_log reads the log over SSH instead.
+echo "### Log sources over REST (expected: none work on 1.16.3.0 -- log is SSH-only)"
 probe GET "/restapi/log/"
 probe GET "/syslog"
 

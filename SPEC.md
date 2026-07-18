@@ -6,9 +6,11 @@ so Claude Code sessions can query and control rack power without the web UI.
 - Direct answer: FastMCP (Python) stdio server, digest-auth REST client against
   the device's `/restapi/`, config-driven name→outlet map, hard confirmation
   gate on destructive outlets.
-- Status: implemented against the **documented** DLI REST API + the device's
-  own served pages. **Not yet live-verified** — see
-  [§9 Verification gap](#9-verification-gap).
+- Status: **read/version endpoints live-verified** against the unit 2026-07-18
+  (see [§9](#9-verification-status)). Write endpoints match the documented API and
+  the device's REST conventions but have **not** been fired at a live outlet.
+  The **local log is not REST-exposed** on this firmware — `power_log` uses an
+  opt-in SSH backend (see [§2](#2-transport--api-mapping)).
 
 ---
 
@@ -62,12 +64,24 @@ Digest auth (`admin:<password>`). State-changing requests **must** carry
 - **State semantics:** `state` is the *persistent/desired* state; `physical_state`
   is what the relay is actually doing right now. This server reports and reasons
   over **`physical_state`** for "is it on"; it writes `state` for on/off.
+  Live `GET /restapi/relay/outlets/` returns
+  `{name, state, physical_state, transient_state, critical, locked, cycle_delay}`
+  per outlet — the shape this server parses. `all;/physical_state/` returns a
+  bool array with HTTP `207`.
 - Success is any 2xx (single-outlet writes return `204`; `all;`/multi return
   `207 Multi-Status`).
-- **Syslog / `power_log`:** firmware 1.16.3.0 exposes no *documented* REST syslog
-  endpoint. `power_log` tries a small ordered list of candidate sources
-  (configurable) and degrades gracefully, tagging output with which source
-  answered. Confirm the real source against the live device (§9).
+- **Syslog / `power_log` — confirmed NOT REST-exposed (2026-07-18).** On firmware
+  1.16.3.0: `/restapi/log/` → 404, `/syslog` → SPA redirect, and `/restapi/config/`
+  carries only remote-syslog *forwarding* settings (`syslog_ip_address`,
+  `syslog_minimal_severity`) — there is no pull API for the local log. The relay
+  `C/D/M` protocol errors live in the on-box syslog, reachable only by:
+    1. **SSH** into the device (what `power_log` uses — an **opt-in** backend,
+       `DLI_SSH_ENABLED`, off by default because it grants the server shell access
+       to the power hardware), or
+    2. forwarding the device's syslog to a collector (`config.syslog_ip_address`).
+  When the SSH backend is off, `power_log` and the `switch_health` error count
+  return a clear "unavailable — enable DLI_SSH_* / remote syslog" message rather
+  than a misleading zero.
 
 ### TLS policy
 
@@ -87,7 +101,7 @@ All read tools are safe. Write tools are gated (see §4).
 |---|---|---|
 | `outlet_status` | read | State of all outlets, or one by name/number. Name-aware. |
 | `switch_health` | read | Firmware version, AVR version, model, relay protocol-error count. Doubles as connectivity check. |
-| `power_log` | read | Tail/filter the device log; surfaces `C/D/M` relay protocol-error timeouts. |
+| `power_log` | read | Tail/filter the device log (via the opt-in SSH backend); surfaces `C/D/M` relay protocol-error timeouts. |
 | `outlet_on` | write | Turn an outlet on. |
 | `outlet_off` | write | Turn an outlet off. Gated on protected outlets. |
 | `outlet_cycle` | write | Power-cycle an outlet. Gated on protected outlets. |
@@ -133,11 +147,19 @@ Env-driven (matches `ollama-code-mcp`). Nothing secret is committed.
 | `DLI_CONNECT_TIMEOUT` | `5.0` | Connect timeout (s) |
 | `DLI_OUTLET_MAP` | *(built-in seed)* | JSON `{"name": physical_number}` overriding the default map |
 | `DLI_PROTECTED_OUTLETS` | `1,2` | Comma-list of 1-based outlets requiring `confirm=true` to cut |
-| `DLI_LOG_PATHS` | *(built-in candidates)* | Comma-list of candidate device log paths for `power_log` |
+| `DLI_SSH_ENABLED` | `false` | Enable the SSH log backend for `power_log` (grants shell access — opt-in) |
+| `DLI_SSH_HOST` | `= DLI_HOST` | SSH host for the log backend |
+| `DLI_SSH_USER` | `admin` | SSH user |
+| `DLI_SSH_KEY` | *(unset)* | SSH private key path (else the agent/default key) |
+| `DLI_SSH_PORT` | `22` | SSH port |
+| `DLI_SSH_LOG_CMD` | `logread \|\| cat /var/log/messages \|\| dmesg` | Remote command to dump the log |
+| `DLI_SSH_TIMEOUT` | `15.0` | SSH connect/read timeout (s) |
 | `MCP_TRANSPORT` | `stdio` | `stdio` \| `streamable-http` |
 | `MCP_HOST` / `MCP_PORT` | `0.0.0.0` / `8765` | Bind for http transport |
 
-Default outlet map seed: `{"sdf1": 1, "disk-array": 2, "monitor": 5}`.
+Default outlet map seed: `{"sdf1": 1, "disk-array": 2, "monitor": 5}`. The SSH
+backend uses legacy `HostKeyAlgorithms=+ssh-rsa` / `PubkeyAcceptedAlgorithms=+ssh-rsa`
+in `BatchMode` (the device is an old dropbear).
 
 ---
 
@@ -147,6 +169,7 @@ Default outlet map seed: `{"sdf1": 1, "disk-array": 2, "monitor": 5}`.
 server.py    FastMCP tool wrappers (docstrings = tool descriptions Claude sees)
 service.py   name/number resolution, safety gates, response formatting
 dli_client.py  async httpx digest client; the ONLY module that knows REST paths
+ssh_log.py   opt-in SSH backend that reads the device's local syslog
 config.py    env → frozen Settings, outlet map + protected set parsing
 ```
 
@@ -169,26 +192,35 @@ fixes are a one-file change.
 
 ## 8. Testing
 
-`pytest` + `respx` mock the DLI HTTP surface (documented response shapes). No live
-device needed for CI. Coverage: config parsing / map + protected-set overrides,
-0-based index conversion, digest header + `X-CSRF` presence on writes, each
-tool's happy path, and — critically — the **confirm gate** (protected `off`/`cycle`
-refuses without `confirm=true`, allows with it; non-protected is ungated).
+`pytest` + `respx` mock the DLI HTTP surface (response shapes taken from the live
+device). No live device needed for CI. Coverage: config parsing / map +
+protected-set overrides, 0-based index conversion, digest header + `X-CSRF`
+presence on writes, each tool's happy path, the SSH argv construction + failure
+modes (mocked subprocess, no real SSH), and — critically — the **confirm gate**
+(protected `off`/`cycle` refuses without `confirm=true`, allows with it;
+non-protected is ungated).
 
 ---
 
-## 9. Verification gap
+## 9. Verification status
 
-Built against the documented API and the device's served pages, **not** an
-authenticated live capture, because the admin password (reset 2026-07-18) was not
-available to this build. Before trusting write tools:
+Verified against the live unit `192.168.7.146` on 2026-07-18 (admin creds):
 
-1. Run `scripts/verify_device.sh` with the real password — it captures a working
-   digest `curl` for each read/write primitive and prints any path mismatches.
-2. Confirm the `power_log` source (which candidate path, if any, returns the log).
-3. Confirm write success codes and the `X-CSRF` requirement empirically.
-
-Any path corrections land in `dli_client.py` alone.
+- ✅ **Reads confirmed:** `GET /restapi/relay/outlets/` (exact JSON shape),
+  `all;/physical_state/` (`207`), `config/version/` (`"1.16.3.0"`),
+  `relay/version/` (AVR `"1.16.3.0"`), `relay/model/` (`"LPC9"`),
+  `config/serial/` (`"LPC92209032954"`). Digest realm `DLI LPC92209032954`.
+- ✅ **Outlet map confirmed:** device names `SDF1`, `SDF1 Disk Array`, `SDF1 Display`
+  at outlets 1/2/5 — matches the seed. Observation: the device also flags **outlet
+  5 (`SDF1 Display`) `critical:true`**, not just 1 and 2 (surfaced in `outlet_status`;
+  the protected *gate* still follows the authoritative handoff map of `{1,2}`).
+- ✅ **Log source confirmed absent over REST** (see §2) → SSH backend.
+- ⏳ **Writes not yet fired at a live outlet.** Paths/headers/index match the API
+  and the verified read conventions, but no on/off/cycle has been sent. Run
+  `scripts/verify_device.sh --writes` (defaults to the safe `monitor` outlet 5;
+  it refuses 1 and 2) to close this. Any path correction lands in `dli_client.py`.
+- ⏳ **SSH backend not verified** against a live session — `DLI_SSH_LOG_CMD` and the
+  device's log location still need one real SSH login to confirm/pin.
 
 ## 10. Deliberate non-goals (this build)
 

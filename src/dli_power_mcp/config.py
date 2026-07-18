@@ -34,14 +34,20 @@ DEFAULT_OUTLET_MAP: Mapping[str, int] = MappingProxyType(
 # refuses these without an explicit confirm=true. 1-based physical numbers.
 DEFAULT_PROTECTED_OUTLETS: frozenset[int] = frozenset({1, 2})
 
-# Candidate device log sources for power_log, tried in order. Firmware 1.16.3.0
-# exposes no *documented* REST syslog endpoint, so these are best-guess and must
-# be confirmed against the live device (see SPEC.md sec 9). Override with
-# DLI_LOG_PATHS.
-DEFAULT_LOG_PATHS: tuple[str, ...] = (
-    "/restapi/log/",
-    "/syslog",
-    "/log.txt",
+# power_log / switch_health error counts read the device's local syslog. Verified
+# against the live unit (2026-07-18): firmware 1.16.3.0 exposes NO local log over
+# REST -- /restapi/log/ 404s, /syslog only redirects to the SPA, and config only
+# carries remote-syslog *forwarding* settings (syslog_ip_address). The C/D/M relay
+# protocol errors live in the on-box syslog, reachable via SSH only. This SSH
+# backend is therefore how power_log works; it is OFF by default (DLI_SSH_ENABLED)
+# because it grants the server shell access to the power hardware -- enable it
+# deliberately. SSH quirks for this old dropbear: legacy ssh-rsa must be allowed.
+DEFAULT_SSH_USER = "admin"
+DEFAULT_SSH_PORT = 22
+DEFAULT_SSH_TIMEOUT_SECONDS = 15.0
+# Best-effort chain across busybox/embedded-Linux log locations; override to pin.
+DEFAULT_SSH_LOG_CMD = (
+    "logread 2>/dev/null || cat /var/log/messages 2>/dev/null || dmesg 2>/dev/null"
 )
 
 DEFAULT_TRANSPORT = "stdio"
@@ -126,13 +132,6 @@ def parse_protected(raw: str | None, default: frozenset[int]) -> frozenset[int]:
     return frozenset(numbers) if numbers else default
 
 
-def parse_log_paths(raw: str | None, default: tuple[str, ...]) -> tuple[str, ...]:
-    if not raw or not raw.strip():
-        return default
-    paths = tuple(p.strip() for p in raw.split(",") if p.strip())
-    return paths or default
-
-
 @dataclass(frozen=True)
 class Settings:
     """Resolved configuration for a single server process."""
@@ -146,7 +145,15 @@ class Settings:
     connect_timeout: float
     outlet_map: Mapping[str, int]
     protected_outlets: frozenset[int]
-    log_paths: tuple[str, ...]
+    # SSH log backend (off unless ssh_enabled) -- the only way to read the local
+    # syslog on this firmware. See the note above DEFAULT_SSH_USER.
+    ssh_enabled: bool
+    ssh_host: str
+    ssh_user: str
+    ssh_port: int
+    ssh_key: str
+    ssh_log_cmd: str
+    ssh_timeout: float
     transport: str
     mcp_host: str
     mcp_port: int
@@ -189,7 +196,13 @@ def load_settings() -> Settings:
         protected_outlets=parse_protected(
             os.environ.get("DLI_PROTECTED_OUTLETS"), DEFAULT_PROTECTED_OUTLETS
         ),
-        log_paths=parse_log_paths(os.environ.get("DLI_LOG_PATHS"), DEFAULT_LOG_PATHS),
+        ssh_enabled=_env_bool("DLI_SSH_ENABLED", False),
+        ssh_host=_env_str("DLI_SSH_HOST", _env_str("DLI_HOST", DEFAULT_HOST)),
+        ssh_user=_env_str("DLI_SSH_USER", DEFAULT_SSH_USER),
+        ssh_port=_env_int("DLI_SSH_PORT", DEFAULT_SSH_PORT),
+        ssh_key=_env_str("DLI_SSH_KEY", ""),
+        ssh_log_cmd=_env_str("DLI_SSH_LOG_CMD", DEFAULT_SSH_LOG_CMD),
+        ssh_timeout=_env_float("DLI_SSH_TIMEOUT", DEFAULT_SSH_TIMEOUT_SECONDS),
         transport=_env_str("MCP_TRANSPORT", DEFAULT_TRANSPORT),
         mcp_host=_env_str("MCP_HOST", DEFAULT_MCP_HOST),
         mcp_port=_env_int("MCP_PORT", DEFAULT_MCP_PORT),

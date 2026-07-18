@@ -86,16 +86,3 @@ async def test_connect_error_maps_to_unreachable():
     async with DliClient(make_settings()) as client:
         with pytest.raises(DliUnreachableError):
             await client.firmware_version()
-
-
-@pytest.mark.asyncio
-@respx.mock
-async def test_fetch_log_falls_through_to_second_source():
-    respx.get(f"{BASE}/restapi/log/").mock(return_value=httpx.Response(404))
-    respx.get(f"{BASE}/syslog").mock(
-        return_value=httpx.Response(200, text="line1\nProtocol error: timeout on command C\n")
-    )
-    async with DliClient(make_settings()) as client:
-        source, text = await client.fetch_log()
-    assert source == "/syslog"
-    assert "Protocol error" in text

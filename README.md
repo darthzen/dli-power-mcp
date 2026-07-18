@@ -11,11 +11,13 @@ without opening the web UI.
 - **Safety-first:** destructive outlets refuse to power off/cycle without an
   explicit `confirm=true`, and nothing here ever auto-cycles.
 
-> ⚠️ **Not yet live-verified.** Built against the documented DLI REST API and the
-> device's served pages, not an authenticated capture, because the admin password
-> (reset 2026-07-18) wasn't available at build time. Run
-> [`scripts/verify_device.sh`](scripts/verify_device.sh) with the real password
-> before trusting the write tools. See [SPEC.md §9](SPEC.md).
+> ⚠️ **Reads verified, writes not yet fired.** The read/version endpoints were
+> confirmed against the live unit on 2026-07-18; the on/off/cycle paths match the
+> API and the verified conventions but have not been sent to a real outlet yet.
+> Run [`scripts/verify_device.sh --writes`](scripts/verify_device.sh) (it targets
+> only the safe `monitor` outlet) to close that. The device's **local log is not
+> exposed over REST** on this firmware, so `power_log` uses an opt-in SSH backend
+> (off by default). See [SPEC.md §9](SPEC.md).
 
 ## Tools
 
@@ -23,7 +25,7 @@ without opening the web UI.
 |---|---|---|
 | `outlet_status` | ✅ read | State of all outlets, or one by name/number. |
 | `switch_health` | ✅ read | Model, serial, firmware + AVR versions, relay protocol-error count. Also the connectivity check. |
-| `power_log` | ✅ read | Tail/filter the device log; surfaces relay `C/D/M` protocol-error timeouts (`errors_only=true`). |
+| `power_log` | ✅ read | Tail/filter the device log via the opt-in SSH backend; surfaces relay `C/D/M` protocol-error timeouts (`errors_only=true`). |
 | `outlet_on` | ⚠️ write | Turn an outlet on (not gated). |
 | `outlet_off` | ⛔ write | Turn an outlet off. **Gated** on protected outlets. |
 | `outlet_cycle` | ⛔ write | Power-cycle an outlet. **Gated** on protected outlets. |
@@ -67,9 +69,17 @@ committed.**
 | `DLI_TIMEOUT` / `DLI_CONNECT_TIMEOUT` | `15` / `5` | Request / connect timeouts (s) |
 | `DLI_OUTLET_MAP` | built-in seed | JSON `{"name": number}` name→1-based-outlet map |
 | `DLI_PROTECTED_OUTLETS` | `1,2` | Comma list of gated outlets (`none` disables) |
-| `DLI_LOG_PATHS` | built-in candidates | Comma list of device log paths for `power_log` |
+| `DLI_SSH_ENABLED` | `false` | Enable the SSH log backend for `power_log` (grants shell access — opt-in) |
+| `DLI_SSH_HOST` / `DLI_SSH_USER` / `DLI_SSH_PORT` | `=DLI_HOST` / `admin` / `22` | SSH target for the log backend |
+| `DLI_SSH_KEY` | *(unset)* | SSH private key path (else agent/default key) |
+| `DLI_SSH_LOG_CMD` | `logread \|\| cat /var/log/messages \|\| dmesg` | Remote log-dump command |
 | `MCP_TRANSPORT` | `stdio` | `stdio` or `streamable-http` |
 | `MCP_HOST` / `MCP_PORT` | `0.0.0.0` / `8765` | Bind for http transport |
+
+`power_log` needs `DLI_SSH_ENABLED=true` — the local syslog isn't reachable over
+REST on this firmware (verified 2026-07-18). The SSH backend is read-only (runs
+one log-dump command in `BatchMode`) but is off by default because it grants the
+server shell access to the power hardware.
 
 ## Install & run
 
@@ -126,8 +136,9 @@ default.
 - **Power Loss Recovery Mode.** Currently "Turn all Outlets off"; a change to
   "Return to pre-powerloss state" is pending Rick's approval. Once decided, expose
   read/verify (and optionally set) here.
-- **Confirmed log source for `power_log`.** Pin `DLI_LOG_PATHS` to whatever the
-  live device actually serves.
+- **Verify + pin the SSH log backend.** One real SSH login to confirm the log
+  location, then pin `DLI_SSH_LOG_CMD`. Alternatively point the device's
+  `syslog_ip_address` at a collector and read C/D/M errors there instead.
 
 ## Layout
 
@@ -136,6 +147,7 @@ src/dli_power_mcp/
   server.py      FastMCP tool wrappers (docstrings = tool descriptions)
   service.py     resolution, safety gates, formatting
   dli_client.py  async digest client — the only module that knows REST paths
+  ssh_log.py     opt-in SSH backend that reads the device's local syslog
   config.py      env → Settings, outlet map + protected set
 ```
 
